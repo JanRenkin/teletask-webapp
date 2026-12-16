@@ -1,5 +1,6 @@
 import asyncio
 import os
+import tempfile
 
 import httpx
 import pytest
@@ -7,6 +8,7 @@ import pytest
 # Never let tests reach a real central unit, even when app.main is imported.
 os.environ["TELETASK_HOST"] = "127.0.0.1"
 os.environ["TELETASK_PORT"] = "1"
+os.environ["TELETASK_CONFIG"] = os.path.join(tempfile.mkdtemp(), "config.yaml")
 
 from app import main  # noqa: E402 - imported after the environment is pinned to localhost
 from app.client import TeletaskClient  # noqa: E402

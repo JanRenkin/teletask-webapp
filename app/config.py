@@ -1,3 +1,4 @@
+import logging
 from pathlib import Path
 
 import yaml
@@ -43,8 +44,12 @@ class Config(BaseModel):
         return next((c for c in self.components() if c.type == type_ and c.number == number), None)
 
 
+log = logging.getLogger(__name__)
+
+
 def load(path: Path) -> Config:
     if not path.exists():
+        create_missing(path, lambda: save(Config(), path))
         return Config()
     return Config.model_validate(yaml.safe_load(path.read_text()) or {})
 
@@ -52,3 +57,12 @@ def load(path: Path) -> Config:
 def save(config: Config, path: Path) -> None:
     # Written in place (no temp file + rename) so it also works for a single-file Docker bind mount.
     path.write_text(yaml.safe_dump(config.model_dump(), allow_unicode=True, sort_keys=False))
+
+
+def create_missing(path: Path, write) -> None:
+    """Creates an empty settings file so a fresh data directory needs no manual setup."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write()
+    except OSError as error:
+        log.warning("Cannot create %s: %s", path, error)

@@ -7,33 +7,51 @@ over its binary API on TCP port 55957. It covers relays, dimmers, moods (local, 
 - The browser UI gets live updates over a WebSocket; add it to your phone's home screen for an app-like experience.
 - **Read-only by default:** `SET` commands are refused by the server until `TELETASK_READ_ONLY=false`.
 
-## Run on Ubuntu (Docker)
+## Install on Ubuntu
 
-```bash
-cp config.example.yaml config.yaml   # or start empty and upload your PROSOFT .nbt file (see below)
-echo '{}' > view.json                # view customisation (see "Customise the view")
-chmod 666 config.yaml view.json      # the container user must be able to write both
-docker compose up -d --build
-```
+1. Install Docker with the compose plugin, and allow your user to run it (log out and in afterwards):
+   ```bash
+   curl -fsSL https://get.docker.com | sh      # or: sudo apt install docker.io docker-compose-v2
+   sudo usermod -aG docker $USER
+   ```
+2. Copy the code from your Mac (or `git clone` it once it's pushed somewhere):
+   ```bash
+   rsync -av --exclude .venv --exclude .git --exclude data ./ user@<ubuntu-ip>:~/teletask-web/
+   ```
+3. On the Ubuntu machine, create your settings and edit them (unit IP, web port):
+   ```bash
+   cd ~/teletask-web && cp .env.example .env && nano .env
+   ```
+4. Start it: `docker compose up -d --build`. The status in `docker compose ps` turns `healthy` after a few seconds.
+5. Open `http://<ubuntu-ip>:<WEB_PORT>` on your phone (same LAN). Tap **Upload .nbt** to load your PROSOFT
+   project, then **Edit** to customise the view.
+6. Enable switching: set `TELETASK_READ_ONLY=false` in `.env`, then run `docker compose up -d`.
+7. Maintain it:
+   - Update: copy the code again (step 2), then run `docker compose up -d --build`.
+   - Logs: `docker compose logs -f`.
+   - Backup: copy `./data`, which holds `config.yaml` and `view.json`.
 
-Open `http://<ubuntu-ip>:8080` on your phone (same LAN). To allow switching, set `TELETASK_READ_ONLY: "false"`
-in `docker-compose.yml` and run `docker compose up -d`.
+All state lives in `./data`, which is mounted at `/data`. Missing files are created empty on startup.
+The entrypoint creates `/data`, chowns it to the unprivileged `app` user and then drops root, which works no
+matter who owns the host directory (a compose `user:` would break when Docker creates `./data` as root).
 
-| Variable             | Default         | Meaning                                 |
+| Variable (`.env`)    | Default         | Meaning                                 |
 |----------------------|-----------------|-----------------------------------------|
 | `TELETASK_HOST`      | `192.168.0.200` | IP of the central unit                  |
 | `TELETASK_PORT`      | `55957`         | DoIP API port                           |
 | `TELETASK_READ_ONLY` | `true`          | `false` allows switching outputs        |
-| `TELETASK_CONFIG`    | `config.yaml`   | Rooms/components file                   |
-| `TELETASK_VIEW`      | `view.json` next to the config | View customisation file  |
+| `WEB_PORT`           | `8080`          | Port of the web UI on the host          |
+
+`TELETASK_CONFIG` (`/data/config.yaml`) and `TELETASK_VIEW` (`/data/view.json`) point at the data directory
+and normally don't need changing.
 
 ### Load the config from a PROSOFT project (.nbt)
 
 Tap **Upload .nbt** in the web UI and pick the project export from PROSOFT. The server reads the rooms,
-relays, dimmers, local moods, general moods and flags from it, overwrites `TELETASK_CONFIG` and reloads
+relays, dimmers, local moods, general moods and flags from it, overwrites `data/config.yaml` and reloads
 immediately: it reads the states of the new components (`LOG`/`GET` only) and refreshes every open browser.
 No container restart is needed. Outputs are grouped per room; moods and flags go to `Sferen`,
-`Algemene sferen` and `Flags`. Unused outputs (`<NOT USED>`) are skipped. Edit `config.yaml` afterwards to
+`Algemene sferen` and `Flags`. Unused outputs (`<NOT USED>`) are skipped. Edit `data/config.yaml` afterwards to
 rename, reorder or remove components (a new upload overwrites those edits).
 
 The API is `POST /api/config/nbt` with the file as raw body, e.g.
@@ -52,7 +70,7 @@ Tap **Edit** to customise what every phone and browser shows (the settings are s
 Tap **Done** to return to the normal view. Changes are pushed live to every open browser.
 Switches are disabled while editing, so you can't trigger an output by accident.
 
-The settings live in `TELETASK_VIEW`, separate from the config, and are keyed by `type:number` (e.g. `relay:12`)
+The settings live in `data/view.json`, separate from the config, and are keyed by `type:number` (e.g. `relay:12`)
 and room name. They survive a new .nbt upload. New components are shown at the end of their room, and settings
 for components that no longer exist are ignored. The API is `PUT /api/view` with
 `{"hidden": [...], "favourites": [...], "rooms": [...], "components": [...]}`.

@@ -2,6 +2,8 @@ __pycache__/
 *.pyc
 .venv/
 .pytest_cache/
+.idea/
+.env
+data/
 config.yaml
 view.json
-.idea/

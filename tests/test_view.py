@@ -56,3 +56,13 @@ async def test_saved_view_is_applied_broadcast_and_survives_new_upload(app_on_si
     assert [(c["key"], c["hidden"]) for c in living["components"]] == [
         ("dimmer:3", False), ("relay:1", False), ("relay:9", False),
     ]
+
+
+def test_loading_from_a_fresh_data_directory_creates_empty_files(tmp_path):
+    from app import config, view
+
+    assert config.load(tmp_path / "data" / "config.yaml") == Config()
+    assert view.load(tmp_path / "data" / "view.json") == View()
+    assert config.load(tmp_path / "data" / "config.yaml") == Config()
+    assert view.load(tmp_path / "data" / "view.json") == View()
+    assert sorted(p.name for p in (tmp_path / "data").iterdir()) == ["config.yaml", "view.json"]

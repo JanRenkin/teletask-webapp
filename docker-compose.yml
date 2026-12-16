@@ -3,16 +3,19 @@ services:
     build: .
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      - "${WEB_PORT:-8080}:8080"
     environment:
-      TELETASK_HOST: 192.168.0.200
-      TELETASK_PORT: 55957
-      # Set to "false" to allow switching outputs from the web UI
-      TELETASK_READ_ONLY: "true"
-      TELETASK_CONFIG: /srv/config.yaml
-      TELETASK_VIEW: /srv/view.json
+      TELETASK_HOST: ${TELETASK_HOST:-192.168.0.200}
+      TELETASK_PORT: ${TELETASK_PORT:-55957}
+      TELETASK_READ_ONLY: ${TELETASK_READ_ONLY:-true}
+      TELETASK_CONFIG: /data/config.yaml
+      TELETASK_VIEW: /data/view.json
     volumes:
-      # Writable so "Upload .nbt" in the web UI can replace it
-      - ./config.yaml:/srv/config.yaml
-      # Hidden components, favourites and ordering chosen in the web UI's edit mode
-      - ./view.json:/srv/view.json
+      # config.yaml (from the .nbt upload) and view.json (edit mode); created on first start
+      - ./data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/state', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3

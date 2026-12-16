@@ -8,7 +8,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from .config import Config, Room
+from .config import Config, Room, create_missing
 
 
 class View(BaseModel):
@@ -35,6 +35,7 @@ class View(BaseModel):
 
 def load(path: Path) -> View:
     if not path.exists():
+        create_missing(path, lambda: save(View(), path))
         return View()
     return View.model_validate_json(path.read_text())
 
