@@ -1,0 +1,106 @@
+import asyncio
+import contextlib
+import json
+import logging
+import os
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Literal
+
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from . import config as config_module
+from .client import ReadOnlyError, TeletaskClient
+from .protocol import OFF, ON, TOGGLE, Function
+
+logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
+
+HOST = os.getenv("TELETASK_HOST", "192.168.0.200")
+PORT = int(os.getenv("TELETASK_PORT", "55957"))
+READ_ONLY = os.getenv("TELETASK_READ_ONLY", "true").lower() != "false"
+CONFIG_PATH = Path(os.getenv("TELETASK_CONFIG", "config.yaml"))
+
+config = config_module.load(CONFIG_PATH)
+client = TeletaskClient(
+    HOST, PORT, [(c.function, c.number) for c in config.components()], read_only=READ_ONLY
+)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    await client.start()
+    yield
+    await client.stop()
+
+
+app = FastAPI(title="TELETASK web", lifespan=lifespan)
+
+
+class Command(BaseModel):
+    action: Literal["on", "off", "toggle"] | None = None
+    level: int | None = Field(default=None, ge=0, le=100)
+
+
+@app.get("/api/state")
+def state() -> dict:
+    return {
+        "connected": client.connected,
+        "readOnly": client.read_only,
+        "rooms": [
+            {
+                "name": room.name,
+                "components": [
+                    {**c.model_dump(), "key": c.key, "state": client.states.get(c.key)}
+                    for c in room.components
+                ],
+            }
+            for room in config.rooms
+        ],
+    }
+
+
+@app.post("/api/components/{type_}/{number}", status_code=204)
+async def control(type_: str, number: int, command: Command) -> None:
+    component = config.find(type_.lower(), number)
+    if component is None:
+        raise HTTPException(404, "Unknown component")
+    try:
+        await client.set(component.function, number, _state_byte(component.function, command))
+    except ReadOnlyError as error:
+        raise HTTPException(403, str(error)) from error
+    except ConnectionError as error:
+        raise HTTPException(503, str(error)) from error
+
+
+def _state_byte(function: Function, command: Command) -> int:
+    if function == Function.DIMMER:
+        if command.level is not None:
+            return command.level
+        if command.action in ("on", "off"):
+            return 100 if command.action == "on" else 0
+        raise HTTPException(422, "Dimmer needs a level or on/off")
+    if command.action is None:
+        raise HTTPException(422, "Action on/off/toggle required")
+    return {"on": ON, "off": OFF, "toggle": TOGGLE}[command.action]
+
+
+@app.websocket("/ws")
+async def updates(websocket: WebSocket) -> None:
+    await websocket.accept()
+    queue: asyncio.Queue[tuple[str, int]] = asyncio.Queue()
+    unsubscribe = client.subscribe(lambda key, value: queue.put_nowait((key, value)))
+    try:
+        while True:
+            key, value = await queue.get()
+            await websocket.send_text(json.dumps({"key": key, "state": value}))
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+    finally:
+        unsubscribe()
+        with contextlib.suppress(Exception):
+            await websocket.close()
+
+
+app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True), name="static")

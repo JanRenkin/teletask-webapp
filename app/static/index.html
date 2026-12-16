@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111418">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="style.css">
+  <title>Home</title>
+</head>
+<body>
+  <header>
+    <h1>Home</h1>
+    <span id="status" class="status">connecting…</span>
+  </header>
+  <div id="banner" class="banner" hidden>Read-only mode: control is disabled on the server.</div>
+  <main id="rooms"></main>
+  <template id="component">
+    <div class="card">
+      <div class="label"><span class="name"></span><span class="value"></span></div>
+      <button class="switch" aria-pressed="false"><span></span></button>
+      <input class="slider" type="range" min="0" max="100" step="5" hidden>
+    </div>
+  </template>
+  <script src="app.js"></script>
+</body>
+</html>

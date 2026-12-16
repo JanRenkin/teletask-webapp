@@ -1,0 +1,14 @@
+services:
+  teletask-web:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      TELETASK_HOST: 192.168.0.200
+      TELETASK_PORT: 55957
+      # Set to "false" to allow switching outputs from the web UI
+      TELETASK_READ_ONLY: "true"
+      TELETASK_CONFIG: /srv/config.yaml
+    volumes:
+      - ./config.yaml:/srv/config.yaml:ro

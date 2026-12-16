@@ -1,0 +1,15 @@
+# Copy to config.yaml. Numbers are the output/mood/flag numbers from PROSOFT.
+# Types: relay, dimmer, locmood, timedmood, genmood, flag
+rooms:
+  - name: Living room
+    components:
+      - { type: relay, number: 1, name: Ceiling light }
+      - { type: dimmer, number: 1, name: Spots }
+      - { type: locmood, number: 1, name: TV mood }
+  - name: Kitchen
+    components:
+      - { type: relay, number: 2, name: Worktop }
+  - name: House
+    components:
+      - { type: genmood, number: 1, name: All off }
+      - { type: flag, number: 1, name: Holiday }
