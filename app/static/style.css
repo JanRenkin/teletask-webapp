@@ -22,6 +22,8 @@ body {
 header { display: flex; align-items: center; justify-content: space-between; padding: 16px; }
 h1 { margin: 0; font-size: 1.5rem; }
 h2 { font-size: 1rem; color: var(--muted); margin: 24px 16px 8px; text-transform: uppercase; letter-spacing: .05em; }
+.actions { display: flex; align-items: center; gap: 8px; }
+.upload { font-size: .85rem; padding: 4px 10px; border-radius: 99px; border: 1px solid var(--off); cursor: pointer; }
 .status { font-size: .85rem; padding: 4px 10px; border-radius: 99px; background: var(--off); }
 .status.ok { background: #238636; color: #fff; }
 .banner { margin: 0 16px; padding: 10px 12px; border-radius: 10px; background: #9e6a03; color: #fff; font-size: .9rem; }

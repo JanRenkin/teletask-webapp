@@ -47,3 +47,8 @@ def load(path: Path) -> Config:
     if not path.exists():
         return Config()
     return Config.model_validate(yaml.safe_load(path.read_text()) or {})
+
+
+def save(config: Config, path: Path) -> None:
+    # Written in place (no temp file + rename) so it also works for a single-file Docker bind mount.
+    path.write_text(yaml.safe_dump(config.model_dump(), allow_unicode=True, sort_keys=False))

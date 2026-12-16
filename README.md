@@ -10,7 +10,8 @@ over its binary API on TCP port 55957. It covers relays, dimmers, moods (local, 
 ## Run on Ubuntu (Docker)
 
 ```bash
-cp config.example.yaml config.yaml   # fill in your rooms and component numbers from PROSOFT
+cp config.example.yaml config.yaml   # or start empty and upload your PROSOFT .nbt file (see below)
+chmod 666 config.yaml                # the container user must be able to write it for .nbt uploads
 docker compose up -d --build
 ```
 
@@ -23,6 +24,19 @@ in `docker-compose.yml` and run `docker compose up -d`.
 | `TELETASK_PORT`      | `55957`         | DoIP API port                           |
 | `TELETASK_READ_ONLY` | `true`          | `false` allows switching outputs        |
 | `TELETASK_CONFIG`    | `config.yaml`   | Rooms/components file                   |
+
+### Load the config from a PROSOFT project (.nbt)
+
+Tap **Upload .nbt** in the web UI and pick the project export from PROSOFT. The server reads the rooms,
+relays, dimmers, local moods, general moods and flags from it, overwrites `TELETASK_CONFIG` and reloads
+immediately: it reads the states of the new components (`LOG`/`GET` only) and refreshes every open browser.
+No container restart is needed. Outputs are grouped per room; moods and flags go to `Sferen`,
+`Algemene sferen` and `Flags`. Unused outputs (`<NOT USED>`) are skipped. Edit `config.yaml` afterwards to
+rename, reorder or remove components (a new upload overwrites those edits).
+
+The API is `POST /api/config/nbt` with the file as raw body, e.g.
+`curl --data-binary @project.nbt http://<ubuntu-ip>:8080/api/config/nbt`. A file that is not a PROSOFT export
+or that cannot be decrypted is rejected with `422` and the current config is kept.
 
 There is no login: only expose it on your home LAN (use a VPN for remote access).
 

@@ -59,6 +59,12 @@ class TeletaskClient:
             raise ReadOnlyError("Control is disabled (TELETASK_READ_ONLY=true)")
         await self._send(protocol.set_state(function, number, state))
 
+    async def replace_outputs(self, outputs: Iterable[tuple[Function, int]]) -> None:
+        self.outputs = list(outputs)
+        self.states = {}
+        if self.connected:
+            await self.refresh()
+
     async def refresh(self) -> None:
         for function in sorted({f for f, _ in self.outputs}):
             await self._send(protocol.log(function, True))
@@ -136,12 +142,12 @@ class TeletaskClient:
     def _set_connected(self, connected: bool) -> None:
         if self.connected != connected:
             self.connected = connected
-            self._notify("connection", int(connected))
+            self.notify("connection", int(connected))
 
     def _update(self, key: str, state: int) -> None:
         self.states[key] = state
-        self._notify(key, state)
+        self.notify(key, state)
 
-    def _notify(self, key: str, state: int) -> None:
+    def notify(self, key: str, state: int) -> None:
         for listener in list(self._listeners):
             listener(key, state)

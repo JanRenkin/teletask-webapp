@@ -13,7 +13,12 @@
 <body>
   <header>
     <h1>Home</h1>
-    <span id="status" class="status">connecting…</span>
+    <div class="actions">
+      <label class="upload" title="Load rooms and components from a PROSOFT project export">
+        Upload .nbt<input id="nbt" type="file" accept=".nbt" hidden>
+      </label>
+      <span id="status" class="status">connecting…</span>
+    </div>
   </header>
   <div id="banner" class="banner" hidden>Read-only mode: control is disabled on the server.</div>
   <main id="rooms"></main>

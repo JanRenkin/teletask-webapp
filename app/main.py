@@ -7,11 +7,12 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import config as config_module
+from . import nbt
 from .client import ReadOnlyError, TeletaskClient
 from .protocol import OFF, ON, TOGGLE, Function
 
@@ -21,6 +22,7 @@ HOST = os.getenv("TELETASK_HOST", "192.168.0.200")
 PORT = int(os.getenv("TELETASK_PORT", "55957"))
 READ_ONLY = os.getenv("TELETASK_READ_ONLY", "true").lower() != "false"
 CONFIG_PATH = Path(os.getenv("TELETASK_CONFIG", "config.yaml"))
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
 config = config_module.load(CONFIG_PATH)
 client = TeletaskClient(
@@ -72,6 +74,30 @@ async def control(type_: str, number: int, command: Command) -> None:
         raise HTTPException(403, str(error)) from error
     except ConnectionError as error:
         raise HTTPException(503, str(error)) from error
+
+
+@app.post("/api/config/nbt")
+async def upload_nbt(request: Request) -> dict:
+    """Replaces the config with the rooms, outputs, moods and flags of a PROSOFT .nbt export (raw body)."""
+    global config
+    data = await request.body()
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, "File too large")
+    try:
+        new_config = nbt.parse(data)
+    except nbt.NbtError as error:
+        raise HTTPException(422, str(error)) from error
+    try:
+        config_module.save(new_config, CONFIG_PATH)
+    except OSError as error:
+        raise HTTPException(500, f"Cannot write config: {error}") from error
+    config = new_config
+    try:
+        await client.replace_outputs([(c.function, c.number) for c in config.components()])
+    except ConnectionError:
+        pass  # states are read on the next (re)connect
+    client.notify("config", 0)
+    return {"rooms": len(config.rooms), "components": len(config.components())}
 
 
 def _state_byte(function: Function, command: Command) -> int:

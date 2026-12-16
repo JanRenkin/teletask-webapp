@@ -11,4 +11,5 @@ services:
       TELETASK_READ_ONLY: "true"
       TELETASK_CONFIG: /srv/config.yaml
     volumes:
-      - ./config.yaml:/srv/config.yaml:ro
+      # Writable so "Upload .nbt" in the web UI can replace it
+      - ./config.yaml:/srv/config.yaml

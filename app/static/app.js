@@ -2,6 +2,7 @@ const roomsEl = document.getElementById("rooms");
 const statusEl = document.getElementById("status");
 const bannerEl = document.getElementById("banner");
 const template = document.getElementById("component");
+const nbtInput = document.getElementById("nbt");
 const MOODS = ["locmood", "timedmood", "genmood"];
 const cards = new Map();
 let readOnly = true;
@@ -13,7 +14,7 @@ async function load() {
   bannerEl.hidden = !readOnly;
   setConnected(data.connected);
   roomsEl.replaceChildren(...data.rooms.map(renderRoom));
-  if (!data.rooms.length) roomsEl.textContent = "No components configured yet (see config.yaml).";
+  if (!data.rooms.length) roomsEl.textContent = "No components configured yet: upload a PROSOFT .nbt file or edit config.yaml.";
 }
 
 function renderRoom(room) {
@@ -80,6 +81,21 @@ async function send(component, body) {
   if (!response.ok) alert((await response.json()).detail ?? response.statusText);
 }
 
+async function uploadNbt() {
+  const file = nbtInput.files[0];
+  nbtInput.value = "";
+  if (!file || !confirm(`Replace the current configuration with ${file.name}?`)) return;
+  const response = await fetch("api/config/nbt", {
+    method: "POST",
+    headers: { "Content-Type": "application/octet-stream" },
+    body: file,
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) return alert(`Upload failed: ${result.detail ?? response.statusText}`);
+  await load();
+  alert(`Loaded ${result.components} components in ${result.rooms} groups.`);
+}
+
 function setConnected(connected) {
   statusEl.textContent = connected ? "connected" : "offline";
   statusEl.classList.toggle("ok", connected);
@@ -93,6 +109,8 @@ function connectSocket() {
     if (key === "connection") {
       setConnected(Boolean(state));
       if (state) load();
+    } else if (key === "config") {
+      load();
     } else {
       update(key, state);
     }
@@ -103,5 +121,6 @@ function connectSocket() {
   };
 }
 
+nbtInput.onchange = uploadNbt;
 document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && load());
 load().finally(connectSocket);
