@@ -11,7 +11,8 @@ over its binary API on TCP port 55957. It covers relays, dimmers, moods (local, 
 
 ```bash
 cp config.example.yaml config.yaml   # or start empty and upload your PROSOFT .nbt file (see below)
-chmod 666 config.yaml                # the container user must be able to write it for .nbt uploads
+echo '{}' > view.json                # view customisation (see "Customise the view")
+chmod 666 config.yaml view.json      # the container user must be able to write both
 docker compose up -d --build
 ```
 
@@ -24,6 +25,7 @@ in `docker-compose.yml` and run `docker compose up -d`.
 | `TELETASK_PORT`      | `55957`         | DoIP API port                           |
 | `TELETASK_READ_ONLY` | `true`          | `false` allows switching outputs        |
 | `TELETASK_CONFIG`    | `config.yaml`   | Rooms/components file                   |
+| `TELETASK_VIEW`      | `view.json` next to the config | View customisation file  |
 
 ### Load the config from a PROSOFT project (.nbt)
 
@@ -37,6 +39,23 @@ rename, reorder or remove components (a new upload overwrites those edits).
 The API is `POST /api/config/nbt` with the file as raw body, e.g.
 `curl --data-binary @project.nbt http://<ubuntu-ip>:8080/api/config/nbt`. A file that is not a PROSOFT export
 or that cannot be decrypted is rejected with `422` and the current config is kept.
+
+### Customise the view
+
+Tap **Edit** to customise what every phone and browser shows (the settings are stored on the server):
+
+- 👁 hides a component (🙈 shows it again; hidden components stay visible, dimmed, in edit mode only).
+  Rooms with only hidden components disappear.
+- ☆/★ adds or removes a component from the **Favourites** section at the top.
+- ↑/↓ next to a room title moves the room, ↑/↓ on a card moves the component within its room or in Favourites.
+
+Tap **Done** to return to the normal view. Changes are pushed live to every open browser.
+Switches are disabled while editing, so you can't trigger an output by accident.
+
+The settings live in `TELETASK_VIEW`, separate from the config, and are keyed by `type:number` (e.g. `relay:12`)
+and room name. They survive a new .nbt upload. New components are shown at the end of their room, and settings
+for components that no longer exist are ignored. The API is `PUT /api/view` with
+`{"hidden": [...], "favourites": [...], "rooms": [...], "components": [...]}`.
 
 There is no login: only expose it on your home LAN (use a VPN for remote access).
 

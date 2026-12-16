@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from . import config as config_module
 from . import nbt
+from . import view as view_module
 from .client import ReadOnlyError, TeletaskClient
 from .protocol import OFF, ON, TOGGLE, Function
 
@@ -22,9 +23,11 @@ HOST = os.getenv("TELETASK_HOST", "192.168.0.200")
 PORT = int(os.getenv("TELETASK_PORT", "55957"))
 READ_ONLY = os.getenv("TELETASK_READ_ONLY", "true").lower() != "false"
 CONFIG_PATH = Path(os.getenv("TELETASK_CONFIG", "config.yaml"))
+VIEW_PATH = Path(os.getenv("TELETASK_VIEW", str(CONFIG_PATH.with_name("view.json"))))
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
 config = config_module.load(CONFIG_PATH)
+view = view_module.load(VIEW_PATH)
 client = TeletaskClient(
     HOST, PORT, [(c.function, c.number) for c in config.components()], read_only=READ_ONLY
 )
@@ -47,20 +50,42 @@ class Command(BaseModel):
 
 @app.get("/api/state")
 def state() -> dict:
+    current = view.pruned(config)
+    hidden, favourites = set(current.hidden), set(current.favourites)
+
+    def describe(component: config_module.Component) -> dict:
+        return {
+            **component.model_dump(),
+            "key": component.key,
+            "state": client.states.get(component.key),
+            "hidden": component.key in hidden,
+            "favourite": component.key in favourites,
+        }
+
+    by_key = {c.key: c for c in config.components()}
     return {
         "connected": client.connected,
         "readOnly": client.read_only,
+        "favourites": [describe(by_key[key]) for key in current.favourites],
         "rooms": [
-            {
-                "name": room.name,
-                "components": [
-                    {**c.model_dump(), "key": c.key, "state": client.states.get(c.key)}
-                    for c in room.components
-                ],
-            }
-            for room in config.rooms
+            {"name": room.name, "components": [describe(c) for c in room.components]}
+            for room in current.ordered_rooms(config)
         ],
     }
+
+
+@app.put("/api/view")
+def update_view(new_view: view_module.View) -> view_module.View:
+    """Saves which components are hidden or favourite and the order of rooms and components."""
+    global view
+    pruned = new_view.pruned(config)
+    try:
+        view_module.save(pruned, VIEW_PATH)
+    except OSError as error:
+        raise HTTPException(500, f"Cannot write view settings: {error}") from error
+    view = pruned
+    client.notify("view", 0)
+    return pruned
 
 
 @app.post("/api/components/{type_}/{number}", status_code=204)

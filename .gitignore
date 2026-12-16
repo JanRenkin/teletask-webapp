@@ -3,4 +3,5 @@ __pycache__/
 .venv/
 .pytest_cache/
 config.yaml
+view.json
 .idea/

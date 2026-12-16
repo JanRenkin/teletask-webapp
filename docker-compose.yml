@@ -10,6 +10,9 @@ services:
       # Set to "false" to allow switching outputs from the web UI
       TELETASK_READ_ONLY: "true"
       TELETASK_CONFIG: /srv/config.yaml
+      TELETASK_VIEW: /srv/view.json
     volumes:
       # Writable so "Upload .nbt" in the web UI can replace it
       - ./config.yaml:/srv/config.yaml
+      # Hidden components, favourites and ordering chosen in the web UI's edit mode
+      - ./view.json:/srv/view.json

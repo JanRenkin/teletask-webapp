@@ -3,38 +3,66 @@ const statusEl = document.getElementById("status");
 const bannerEl = document.getElementById("banner");
 const template = document.getElementById("component");
 const nbtInput = document.getElementById("nbt");
+const editButton = document.getElementById("edit");
 const MOODS = ["locmood", "timedmood", "genmood"];
 const cards = new Map();
 let readOnly = true;
+let editing = false;
+let current = { rooms: [], favourites: [] };
 
 async function load() {
   const response = await fetch("api/state");
-  const data = await response.json();
-  readOnly = data.readOnly;
+  current = await response.json();
+  readOnly = current.readOnly;
   bannerEl.hidden = !readOnly;
-  setConnected(data.connected);
-  roomsEl.replaceChildren(...data.rooms.map(renderRoom));
-  if (!data.rooms.length) roomsEl.textContent = "No components configured yet: upload a PROSOFT .nbt file or edit config.yaml.";
+  setConnected(current.connected);
+  render();
 }
 
-function renderRoom(room) {
+function render() {
+  cards.clear();
+  document.body.classList.toggle("editing", editing);
+  editButton.textContent = editing ? "Done" : "Edit";
+  const sections = [];
+  const favourites = visible(current.favourites);
+  if (favourites.length) {
+    sections.push(renderSection("★ Favourites", favourites.map((c, i) =>
+      renderComponent(c, editing && moveButtons(i, favourites.length, (delta) => moveFavourite(i, delta))))));
+  }
+  current.rooms.forEach((room, roomIndex) => {
+    const components = visible(room.components);
+    if (!components.length) return;
+    const cardsInRoom = components.map((c, i) =>
+      renderComponent(c, editing && moveButtons(i, components.length, (delta) => moveComponent(roomIndex, i, delta))));
+    const roomMoves = editing && moveButtons(roomIndex, current.rooms.length, (delta) => moveRoom(roomIndex, delta));
+    sections.push(renderSection(room.name, cardsInRoom, roomMoves));
+  });
+  roomsEl.replaceChildren(...sections);
+  if (!current.rooms.length) roomsEl.textContent = "No components configured yet: upload a PROSOFT .nbt file or edit config.yaml.";
+  else if (!sections.length) roomsEl.textContent = "All components are hidden: tap Edit to show them again.";
+}
+
+const visible = (components) => (editing ? components : components.filter((c) => !c.hidden));
+
+function renderSection(name, children, tools) {
   const section = document.createElement("section");
   const title = document.createElement("h2");
-  title.textContent = room.name;
+  title.append(name);
+  if (tools) title.append(tools);
   const grid = document.createElement("div");
   grid.className = "grid";
-  grid.append(...room.components.map(renderComponent));
+  grid.append(...children);
   section.append(title, grid);
   return section;
 }
 
-function renderComponent(component) {
+function renderComponent(component, moves) {
   const card = template.content.firstElementChild.cloneNode(true);
   const button = card.querySelector(".switch");
   const slider = card.querySelector(".slider");
   card.querySelector(".name").textContent = component.name;
-  button.disabled = readOnly;
-  slider.disabled = readOnly;
+  button.disabled = readOnly || editing;
+  slider.disabled = readOnly || editing;
 
   if (MOODS.includes(component.type)) {
     button.classList.add("mood");
@@ -50,17 +78,105 @@ function renderComponent(component) {
     button.onclick = () => send(component, { action: "toggle" });
   }
 
+  if (editing) {
+    card.classList.toggle("is-hidden", component.hidden);
+    const tools = document.createElement("div");
+    tools.className = "tools";
+    tools.append(
+      toolButton(component.hidden ? "Show" : "Hide", component.hidden ? "🙈" : "👁", () => toggle("hidden", component.key)),
+      toolButton(component.favourite ? "Remove from favourites" : "Add to favourites", component.favourite ? "★" : "☆",
+        () => toggle("favourites", component.key)),
+      moves,
+    );
+    card.append(tools);
+  }
+
   card.dataset.type = component.type;
-  cards.set(component.key, card);
-  update(component.key, component.state);
+  if (!cards.has(component.key)) cards.set(component.key, []);
+  cards.get(component.key).push(card);
+  updateCard(card, component.state);
   return card;
+}
+
+function toolButton(label, text, onclick, disabled = false) {
+  const button = document.createElement("button");
+  button.className = "tool";
+  button.type = "button";
+  button.textContent = text;
+  button.title = label;
+  button.setAttribute("aria-label", label);
+  button.disabled = disabled;
+  button.onclick = onclick;
+  return button;
+}
+
+function moveButtons(index, count, move) {
+  const group = document.createElement("span");
+  group.className = "moves";
+  group.append(
+    toolButton("Move up", "↑", () => move(-1), index === 0),
+    toolButton("Move down", "↓", () => move(1), index === count - 1),
+  );
+  return group;
+}
+
+function currentView() {
+  const all = current.rooms.flatMap((room) => room.components);
+  return {
+    hidden: all.filter((c) => c.hidden).map((c) => c.key),
+    favourites: current.favourites.map((c) => c.key),
+    rooms: current.rooms.map((room) => room.name),
+    components: all.map((c) => c.key),
+  };
+}
+
+function swap(list, index, delta) {
+  const target = index + delta;
+  [list[index], list[target]] = [list[target], list[index]];
+}
+
+function toggle(field, key) {
+  const view = currentView();
+  view[field] = view[field].includes(key) ? view[field].filter((k) => k !== key) : [...view[field], key];
+  saveView(view);
+}
+
+function moveFavourite(index, delta) {
+  const view = currentView();
+  swap(view.favourites, index, delta);
+  saveView(view);
+}
+
+function moveRoom(index, delta) {
+  swap(current.rooms, index, delta);
+  saveView(currentView());
+}
+
+function moveComponent(roomIndex, index, delta) {
+  swap(current.rooms[roomIndex].components, index, delta);
+  saveView(currentView());
+}
+
+async function saveView(view) {
+  const response = await fetch("api/view", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(view),
+  });
+  if (!response.ok) alert(`Saving the view failed: ${(await response.json().catch(() => ({}))).detail ?? response.statusText}`);
+  await load();
 }
 
 const isOn = (card) => card.querySelector(".switch").getAttribute("aria-pressed") === "true";
 
 function update(key, state) {
-  const card = cards.get(key);
-  if (!card) return;
+  for (const card of cards.get(key) ?? []) updateCard(card, state);
+  for (const component of [...current.favourites, ...current.rooms.flatMap((room) => room.components)]) {
+    if (component.key === key) component.state = state;
+  }
+}
+
+function updateCard(card, state) {
   const on = state !== null && state !== undefined && state > 0;
   card.querySelector(".switch").setAttribute("aria-pressed", String(on));
   const value = card.querySelector(".value");
@@ -109,7 +225,7 @@ function connectSocket() {
     if (key === "connection") {
       setConnected(Boolean(state));
       if (state) load();
-    } else if (key === "config") {
+    } else if (key === "config" || key === "view") {
       load();
     } else {
       update(key, state);
@@ -122,5 +238,9 @@ function connectSocket() {
 }
 
 nbtInput.onchange = uploadNbt;
+editButton.onclick = () => {
+  editing = !editing;
+  render();
+};
 document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && load());
 load().finally(connectSocket);
