@@ -4,7 +4,7 @@ Small, phone-friendly web app to control a TELETASK DoIP central unit (tested pr
 over its binary API on TCP port 55957. It covers relays, dimmers, moods (local, timed, general) and flags.
 
 - FastAPI backend keeps one TCP connection to the unit, subscribes to events (`LOG`) and reads initial states (`GET`).
-- The browser UI gets live updates over a WebSocket; add it to your phone's home screen for an app-like experience.
+- The browser UI shows compact tiles (tap to switch, amber = on, slim slider for dimmers) and gets live updates over a WebSocket; add it to your phone's home screen for an app-like experience.
 - **Read-only by default:** `SET` commands are refused by the server until `TELETASK_READ_ONLY=false`.
 
 ## Install on Ubuntu
@@ -23,8 +23,8 @@ over its binary API on TCP port 55957. It covers relays, dimmers, moods (local, 
    cd ~/teletask-web && cp .env.example .env && nano .env
    ```
 4. Start it: `docker compose up -d --build`. The status in `docker compose ps` turns `healthy` after a few seconds.
-5. Open `http://<ubuntu-ip>:<WEB_PORT>` on your phone (same LAN). Tap **Upload .nbt** to load your PROSOFT
-   project, then **Edit** to customise the view.
+5. Open `http://<ubuntu-ip>:<WEB_PORT>` on your phone (same LAN). In the **⋯** menu, tap **Upload .nbt…** to
+   load your PROSOFT project, then **Edit view** to customise it.
 6. Enable switching: set `TELETASK_READ_ONLY=false` in `.env`, then run `docker compose up -d`.
 7. Maintain it:
    - Update: copy the code again (step 2), then run `docker compose up -d --build`.
@@ -47,7 +47,7 @@ and normally don't need changing.
 
 ### Load the config from a PROSOFT project (.nbt)
 
-Tap **Upload .nbt** in the web UI and pick the project export from PROSOFT. The server reads the rooms,
+Tap **⋯ → Upload .nbt…** in the web UI and pick the project export from PROSOFT. The server reads the rooms,
 relays, dimmers, local moods, general moods and flags from it, overwrites `data/config.yaml` and reloads
 immediately: it reads the states of the new components (`LOG`/`GET` only) and refreshes every open browser.
 No container restart is needed. Outputs are grouped per room; moods and flags go to `Sferen`,
@@ -60,7 +60,7 @@ or that cannot be decrypted is rejected with `422` and the current config is kep
 
 ### Customise the view
 
-Tap **Edit** to customise what every phone and browser shows (the settings are stored on the server):
+Tap **⋯ → Edit view** to customise what every phone and browser shows (the settings are stored on the server):
 
 - 👁 hides a component (🙈 shows it again; hidden components stay visible, dimmed, in edit mode only).
   Rooms with only hidden components disappear.

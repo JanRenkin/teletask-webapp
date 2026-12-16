@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#111418">
+  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <link rel="manifest" href="manifest.webmanifest">
@@ -13,21 +14,26 @@
 <body>
   <header>
     <h1>Home</h1>
-    <div class="actions">
-      <button id="edit" class="pill" type="button">Edit</button>
-      <label class="pill" title="Load rooms and components from a PROSOFT project export">
-        Upload .nbt<input id="nbt" type="file" accept=".nbt" hidden>
-      </label>
-      <span id="status" class="status">connecting…</span>
-    </div>
+    <span id="status" class="status" role="status">Connecting…</span>
+    <span id="banner" class="readonly" hidden title="Control is disabled on the server">Read-only</span>
+    <button id="done" class="done" type="button" hidden>Done</button>
+    <details id="menu" class="menu">
+      <summary aria-label="Menu" title="Menu">⋯</summary>
+      <div class="menu-items">
+        <button id="edit" type="button">Edit view</button>
+        <label title="Load rooms and components from a PROSOFT project export">
+          Upload .nbt…<input id="nbt" type="file" accept=".nbt" hidden>
+        </label>
+      </div>
+    </details>
   </header>
-  <div id="banner" class="banner" hidden>Read-only mode: control is disabled on the server.</div>
   <main id="rooms"></main>
   <template id="component">
     <div class="card">
-      <div class="label"><span class="name"></span><span class="value"></span></div>
-      <button class="switch" aria-pressed="false"><span></span></button>
-      <input class="slider" type="range" min="0" max="100" step="5" hidden>
+      <button class="tile" type="button" aria-pressed="false">
+        <span class="name"></span><span class="value"></span>
+      </button>
+      <input class="slider" type="range" min="0" max="100" step="5" aria-label="Level" hidden>
     </div>
   </template>
   <script src="app.js"></script>

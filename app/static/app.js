@@ -4,7 +4,8 @@ const bannerEl = document.getElementById("banner");
 const template = document.getElementById("component");
 const nbtInput = document.getElementById("nbt");
 const editButton = document.getElementById("edit");
-const MOODS = ["locmood", "timedmood", "genmood"];
+const doneButton = document.getElementById("done");
+const menu = document.getElementById("menu");
 const cards = new Map();
 let readOnly = true;
 let editing = false;
@@ -22,11 +23,11 @@ async function load() {
 function render() {
   cards.clear();
   document.body.classList.toggle("editing", editing);
-  editButton.textContent = editing ? "Done" : "Edit";
+  doneButton.hidden = !editing;
   const sections = [];
   const favourites = visible(current.favourites);
   if (favourites.length) {
-    sections.push(renderSection("★ Favourites", favourites.map((c, i) =>
+    sections.push(renderSection("Favourites", favourites.map((c, i) =>
       renderComponent(c, editing && moveButtons(i, favourites.length, (delta) => moveFavourite(i, delta))))));
   }
   current.rooms.forEach((room, roomIndex) => {
@@ -38,8 +39,8 @@ function render() {
     sections.push(renderSection(room.name, cardsInRoom, roomMoves));
   });
   roomsEl.replaceChildren(...sections);
-  if (!current.rooms.length) roomsEl.textContent = "No components configured yet: upload a PROSOFT .nbt file or edit config.yaml.";
-  else if (!sections.length) roomsEl.textContent = "All components are hidden: tap Edit to show them again.";
+  if (!current.rooms.length) roomsEl.textContent = "No components yet. Upload a PROSOFT .nbt file from the ⋯ menu.";
+  else if (!sections.length) roomsEl.textContent = "Everything is hidden. Choose Edit view in the ⋯ menu to show components again.";
 }
 
 const visible = (components) => (editing ? components : components.filter((c) => !c.hidden));
@@ -58,18 +59,13 @@ function renderSection(name, children, tools) {
 
 function renderComponent(component, moves) {
   const card = template.content.firstElementChild.cloneNode(true);
-  const button = card.querySelector(".switch");
+  const button = card.querySelector(".tile");
   const slider = card.querySelector(".slider");
   card.querySelector(".name").textContent = component.name;
   button.disabled = readOnly || editing;
   slider.disabled = readOnly || editing;
 
-  if (MOODS.includes(component.type)) {
-    button.classList.add("mood");
-    button.textContent = component.name;
-    card.querySelector(".label").hidden = true;
-    button.onclick = () => send(component, { action: "toggle" });
-  } else if (component.type === "dimmer") {
+  if (component.type === "dimmer") {
     card.classList.add("wide");
     slider.hidden = false;
     button.onclick = () => send(component, { action: isOn(card) ? "off" : "on" });
@@ -167,7 +163,7 @@ async function saveView(view) {
   await load();
 }
 
-const isOn = (card) => card.querySelector(".switch").getAttribute("aria-pressed") === "true";
+const isOn = (card) => card.classList.contains("on");
 
 function update(key, state) {
   for (const card of cards.get(key) ?? []) updateCard(card, state);
@@ -177,14 +173,17 @@ function update(key, state) {
 }
 
 function updateCard(card, state) {
-  const on = state !== null && state !== undefined && state > 0;
-  card.querySelector(".switch").setAttribute("aria-pressed", String(on));
+  const known = state !== null && state !== undefined;
+  const on = known && state > 0;
+  card.classList.toggle("on", on);
+  card.querySelector(".tile").setAttribute("aria-pressed", String(on));
   const value = card.querySelector(".value");
   if (card.dataset.type === "dimmer") {
-    if (state !== null && state !== undefined) card.querySelector(".slider").value = state;
-    value.textContent = state === null || state === undefined ? "?" : `${state}%`;
+    if (known) card.querySelector(".slider").value = state;
+    card.style.setProperty("--level", `${known ? state : 0}%`);
+    value.textContent = !known ? "–" : on ? `${state}%` : "Off";
   } else {
-    value.textContent = state === null || state === undefined ? "?" : on ? "on" : "off";
+    value.textContent = !known ? "–" : on ? "On" : "Off";
   }
 }
 
@@ -213,7 +212,7 @@ async function uploadNbt() {
 }
 
 function setConnected(connected) {
-  statusEl.textContent = connected ? "connected" : "offline";
+  statusEl.textContent = connected ? "Connected" : "Offline";
   statusEl.classList.toggle("ok", connected);
 }
 
@@ -237,10 +236,18 @@ function connectSocket() {
   };
 }
 
-nbtInput.onchange = uploadNbt;
-editButton.onclick = () => {
-  editing = !editing;
+function setEditing(value) {
+  editing = value;
+  menu.open = false;
   render();
+}
+
+nbtInput.onchange = () => {
+  menu.open = false;
+  uploadNbt();
 };
+editButton.onclick = () => setEditing(true);
+doneButton.onclick = () => setEditing(false);
+document.addEventListener("click", (event) => menu.open && !menu.contains(event.target) && (menu.open = false));
 document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && load());
 load().finally(connectSocket);
