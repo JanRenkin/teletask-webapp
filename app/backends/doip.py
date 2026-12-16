@@ -1,75 +1,68 @@
 import asyncio
 import contextlib
 import logging
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 
-from . import protocol
-from .protocol import Command, Function
+from .. import protocol
+from ..protocol import Command, Function
+from .base import Backend
 
 log = logging.getLogger(__name__)
 
-Listener = Callable[[str, int], None]
 
-
-class ReadOnlyError(RuntimeError):
-    pass
-
-
-class TeletaskClient:
-    """Keeps one TCP connection to the central unit, tracks output states and reconnects on failure."""
+class DoipBackend(Backend):
+    """TELETASK DoIP binary API over TCP: one connection, keep-alive and reconnect on failure."""
 
     def __init__(
         self,
         host: str,
         port: int,
-        outputs: Iterable[tuple[Function, int]],
-        read_only: bool = True,
         keep_alive_seconds: float = 120,
         ack_timeout: float = 2.0,
+        state_timeout: float = 2.0,
     ) -> None:
+        super().__init__()
         self.host = host
         self.port = port
-        self.outputs = list(outputs)
-        self.read_only = read_only
         self.keep_alive_seconds = keep_alive_seconds
         self.ack_timeout = ack_timeout
-        self.states: dict[str, int] = {}
-        self.connected = False
-        self._listeners: list[Listener] = []
+        self.state_timeout = state_timeout
         self._writer: asyncio.StreamWriter | None = None
         self._send_lock = asyncio.Lock()
         self._ack = asyncio.Event()
         self._task: asyncio.Task | None = None
+        self._pending: dict[tuple[Function, int], list[asyncio.Future[int]]] = {}
 
-    def subscribe(self, listener: Listener) -> Callable[[], None]:
-        self._listeners.append(listener)
-        return lambda: self._listeners.remove(listener)
-
-    async def start(self) -> None:
+    async def connect(self) -> None:
         self._task = asyncio.create_task(self._run())
 
-    async def stop(self) -> None:
+    async def close(self) -> None:
         if self._task:
             self._task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self._task
 
-    async def set(self, function: Function, number: int, state: int) -> None:
-        if self.read_only:
-            raise ReadOnlyError("Control is disabled (TELETASK_READ_ONLY=true)")
-        await self._send(protocol.set_state(function, number, state))
-
-    async def replace_outputs(self, outputs: Iterable[tuple[Function, int]]) -> None:
-        self.outputs = list(outputs)
-        self.states = {}
-        if self.connected:
-            await self.refresh()
-
-    async def refresh(self) -> None:
-        for function in sorted({f for f, _ in self.outputs}):
+    async def watch(self, components: Iterable[tuple[str, int]]) -> None:
+        for function in sorted({_function(type_) for type_, _ in components}):
             await self._send(protocol.log(function, True))
-        for function, number in self.outputs:
-            await self._send(protocol.get(function, number))
+
+    async def get_state(self, type_: str, number: int) -> int | None:
+        key = (_function(type_), number)
+        future: asyncio.Future[int] = asyncio.get_running_loop().create_future()
+        self._pending.setdefault(key, []).append(future)
+        try:
+            await self._send(protocol.get(*key))
+            return await asyncio.wait_for(future, self.state_timeout)
+        except TimeoutError:
+            log.warning("No state received for %s %s", type_, number)
+            return None
+        finally:
+            waiting = self._pending.get(key, [])
+            if future in waiting:
+                waiting.remove(future)
+
+    async def set_state(self, type_: str, number: int, value: int) -> None:
+        await self._send(protocol.set_state(_function(type_), number, value))
 
     async def _run(self) -> None:
         delay = 1.0
@@ -79,12 +72,11 @@ class TeletaskClient:
                     asyncio.open_connection(self.host, self.port), timeout=5
                 )
                 log.info("Connected to TELETASK at %s:%s", self.host, self.port)
-                self._set_connected(True)
                 delay = 1.0
                 reading = asyncio.create_task(self._read(reader))
                 keeping_alive = asyncio.create_task(self._keep_alive())
+                self.set_connected(True)
                 try:
-                    await self.refresh()
                     done, _ = await asyncio.wait(
                         {reading, keeping_alive}, return_when=asyncio.FIRST_COMPLETED
                     )
@@ -111,7 +103,10 @@ class TeletaskClient:
                     continue
                 command, payload = item
                 if command == Command.EVENT and (event := protocol.parse_event(payload)):
-                    self._update(f"{event.function.name.lower()}:{event.number}", event.state)
+                    for future in self._pending.pop((event.function, event.number), []):
+                        if not future.done():
+                            future.set_result(event.state)
+                    self.emit_state(event.function.name.lower(), event.number, event.state)
         raise ConnectionError("Connection closed by central unit")
 
     async def _keep_alive(self) -> None:
@@ -132,22 +127,13 @@ class TeletaskClient:
                 log.warning("No acknowledge for %s", message.hex(" "))
 
     async def _close(self) -> None:
-        self._set_connected(False)
+        self.set_connected(False)
         if self._writer:
             self._writer.close()
             with contextlib.suppress(Exception):
                 await self._writer.wait_closed()
             self._writer = None
 
-    def _set_connected(self, connected: bool) -> None:
-        if self.connected != connected:
-            self.connected = connected
-            self.notify("connection", int(connected))
 
-    def _update(self, key: str, state: int) -> None:
-        self.states[key] = state
-        self.notify(key, state)
-
-    def notify(self, key: str, state: int) -> None:
-        for listener in list(self._listeners):
-            listener(key, state)
+def _function(type_: str) -> Function:
+    return Function[type_.upper()]

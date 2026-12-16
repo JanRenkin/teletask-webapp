@@ -3,7 +3,7 @@
 Small, phone-friendly web app to control a TELETASK DoIP central unit (tested protocol: MICROS+, PROSOFT 4.0)
 over its binary API on TCP port 55957. It covers relays, dimmers, moods (local, timed, general) and flags.
 
-- FastAPI backend keeps one TCP connection to the unit, subscribes to events (`LOG`) and reads initial states (`GET`).
+- FastAPI server with a pluggable backend; the built-in `doip` backend keeps one TCP connection to the unit, subscribes to events (`LOG`) and reads initial states (`GET`).
 - The browser UI shows compact tiles (tap to switch, amber = on, slim slider for dimmers) and gets live updates over a WebSocket; add it to your phone's home screen for an app-like experience.
 - **Read-only by default:** `SET` commands are refused by the server until `TELETASK_READ_ONLY=false`.
 
@@ -40,6 +40,8 @@ matter who owns the host directory (a compose `user:` would break when Docker cr
 | `TELETASK_HOST`      | `192.168.0.200` | IP of the central unit                  |
 | `TELETASK_PORT`      | `55957`         | DoIP API port                           |
 | `TELETASK_READ_ONLY` | `true`          | `false` allows switching outputs        |
+| `TELETASK_BACKEND`   | `doip`          | `doip` or `custom` (see below)          |
+| `TELETASK_BACKEND_MODULE` |            | `package.module:ClassName` for `custom` |
 | `WEB_PORT`           | `8080`          | Port of the web UI on the host          |
 
 `TELETASK_CONFIG` (`/data/config.yaml`) and `TELETASK_VIEW` (`/data/view.json`) point at the data directory
@@ -76,6 +78,34 @@ for components that no longer exist are ignored. The API is `PUT /api/view` with
 `{"hidden": [...], "favourites": [...], "rooms": [...], "components": [...]}`.
 
 There is no login: only expose it on your home LAN (use a VPN for remote access).
+
+## Custom backend
+
+To wire in your own client for the unit, implement `app.backends.base.Backend` (vendor-neutral) and select it
+with `TELETASK_BACKEND=custom`. Start from the stub in `app/backends/custom_example.py`.
+
+| Method                                 | Does                                                                |
+|----------------------------------------|---------------------------------------------------------------------|
+| `async connect()` / `async close()`    | Start (keep reconnecting in the background) / stop                  |
+| `async get_state(type, number)`        | Current value or `None`                                             |
+| `async set_state(type, number, value)` | Switch; never called in read-only mode                              |
+| `async watch(components)`              | Optional: subscribe to changes for `[(type, number), ...]`          |
+| `self.emit_state(type, number, value)` | Call when the unit reports a change; pushed live to every browser   |
+| `self.set_connected(bool)`             | Call on (re)connect/disconnect; after a connect the app calls `watch` and `get_state` for all components |
+
+Types are `relay`, `dimmer`, `locmood`, `timedmood`, `genmood` and `flag`. Values: `255` on, `0` off, `103`
+toggle (only in `set_state`), dimmers `0`-`100`. Raise `ConnectionError` when the unit is unreachable. The class
+is created without arguments, so read its own settings from environment variables.
+
+With Docker, put the module in `./backend` (e.g. `./backend/my_backend.py` with `class MyBackend(Backend)`),
+uncomment the `./backend:/plugins:ro` volume in `docker-compose.yml` (`/plugins` is on `PYTHONPATH`), and set in `.env`:
+
+```bash
+TELETASK_BACKEND=custom
+TELETASK_BACKEND_MODULE=my_backend:MyBackend
+```
+
+Then run `docker compose up -d`. Locally, make the module importable (e.g. `PYTHONPATH=backend`).
 
 ## Develop locally against the simulator
 

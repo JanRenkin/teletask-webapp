@@ -14,13 +14,16 @@ from pydantic import BaseModel, Field
 from . import config as config_module
 from . import nbt
 from . import view as view_module
-from .client import ReadOnlyError, TeletaskClient
+from . import backends
+from .controller import Controller, ReadOnlyError
 from .protocol import OFF, ON, TOGGLE, Function
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 
 HOST = os.getenv("TELETASK_HOST", "192.168.0.200")
 PORT = int(os.getenv("TELETASK_PORT", "55957"))
+BACKEND = os.getenv("TELETASK_BACKEND", "doip").lower()
+BACKEND_MODULE = os.getenv("TELETASK_BACKEND_MODULE")
 READ_ONLY = os.getenv("TELETASK_READ_ONLY", "true").lower() != "false"
 CONFIG_PATH = Path(os.getenv("TELETASK_CONFIG", "config.yaml"))
 VIEW_PATH = Path(os.getenv("TELETASK_VIEW", str(CONFIG_PATH.with_name("view.json"))))
@@ -28,8 +31,10 @@ MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
 config = config_module.load(CONFIG_PATH)
 view = view_module.load(VIEW_PATH)
-client = TeletaskClient(
-    HOST, PORT, [(c.function, c.number) for c in config.components()], read_only=READ_ONLY
+client = Controller(
+    backends.create(BACKEND, BACKEND_MODULE, HOST, PORT),
+    [(c.type, c.number) for c in config.components()],
+    read_only=READ_ONLY,
 )
 
 
@@ -94,7 +99,7 @@ async def control(type_: str, number: int, command: Command) -> None:
     if component is None:
         raise HTTPException(404, "Unknown component")
     try:
-        await client.set(component.function, number, _state_byte(component.function, command))
+        await client.set(component.type, number, _state_byte(component.function, command))
     except ReadOnlyError as error:
         raise HTTPException(403, str(error)) from error
     except ConnectionError as error:
@@ -118,7 +123,7 @@ async def upload_nbt(request: Request) -> dict:
         raise HTTPException(500, f"Cannot write config: {error}") from error
     config = new_config
     try:
-        await client.replace_outputs([(c.function, c.number) for c in config.components()])
+        await client.replace_outputs([(c.type, c.number) for c in config.components()])
     except ConnectionError:
         pass  # states are read on the next (re)connect
     client.notify("config", 0)

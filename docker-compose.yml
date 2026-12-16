@@ -8,11 +8,15 @@ services:
       TELETASK_HOST: ${TELETASK_HOST:-192.168.0.200}
       TELETASK_PORT: ${TELETASK_PORT:-55957}
       TELETASK_READ_ONLY: ${TELETASK_READ_ONLY:-true}
+      TELETASK_BACKEND: ${TELETASK_BACKEND:-doip}
+      TELETASK_BACKEND_MODULE: ${TELETASK_BACKEND_MODULE:-}
       TELETASK_CONFIG: /data/config.yaml
       TELETASK_VIEW: /data/view.json
     volumes:
       # config.yaml (from the .nbt upload) and view.json (edit mode); created on first start
       - ./data:/data
+      # Your own backend (TELETASK_BACKEND=custom): ./backend/my_backend.py -> TELETASK_BACKEND_MODULE=my_backend:MyBackend
+      # - ./backend:/plugins:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/state', timeout=3)"]
       interval: 30s

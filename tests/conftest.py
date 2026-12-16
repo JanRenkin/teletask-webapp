@@ -8,10 +8,12 @@ import pytest
 # Never let tests reach a real central unit, even when app.main is imported.
 os.environ["TELETASK_HOST"] = "127.0.0.1"
 os.environ["TELETASK_PORT"] = "1"
+os.environ["TELETASK_BACKEND"] = "doip"
 os.environ["TELETASK_CONFIG"] = os.path.join(tempfile.mkdtemp(), "config.yaml")
 
 from app import main  # noqa: E402 - imported after the environment is pinned to localhost
-from app.client import TeletaskClient  # noqa: E402
+from app.backends.doip import DoipBackend  # noqa: E402
+from app.controller import Controller  # noqa: E402
 from app.protocol import ON, Function  # noqa: E402
 from app.simulator import Simulator  # noqa: E402
 
@@ -22,7 +24,7 @@ async def app_on_simulator(tmp_path, monkeypatch):
     simulator.states[(Function.RELAY, 1)] = ON
     simulator.states[(Function.DIMMER, 3)] = 40
     server = await simulator.serve("127.0.0.1", 0)
-    client = TeletaskClient("127.0.0.1", server.sockets[0].getsockname()[1], [], read_only=True)
+    client = Controller(DoipBackend("127.0.0.1", server.sockets[0].getsockname()[1]), [], read_only=True)
     config_path = tmp_path / "config.yaml"
     monkeypatch.setattr(main, "client", client)
     monkeypatch.setattr(main, "config", main.config_module.Config())
